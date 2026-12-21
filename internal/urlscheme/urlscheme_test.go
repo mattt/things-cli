@@ -209,6 +209,8 @@ func TestDispatchProcessFailures(t *testing.T) {
 	}
 }
 
+// The sandbox test runs the helper with a fixed script that opens no URL, so a
+// sandbox that permits execution fails the test without dispatching anything.
 func TestSandboxDispatchStartFailure(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("macOS sandbox")
@@ -228,7 +230,7 @@ func TestSandboxDispatchHelper(t *testing.T) {
 	if os.Getenv("THINGS_TEST_SANDBOX_DISPATCH") != "1" {
 		t.Skip("subprocess helper")
 	}
-	err := (System{}).Dispatch(context.Background(), "things-cli-diagnostic-nonexistent:///probe")
+	err := runDispatch(exec.Command("/usr/bin/osascript", "-e", "return 1"))
 	if e := domain.AsError(err); e.Code != "not_dispatched" || e.Exit != 6 {
 		t.Fatal(e)
 	}
