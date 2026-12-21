@@ -204,5 +204,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 
 	fmt.Fprintf(stderr, "%s: %s\n", e.Code, safe(e.Message))
+	if e.Detail != "" {
+		fmt.Fprintf(stderr, "detail: %s\n", safe(e.Detail))
+	}
 	return e.Exit
 }

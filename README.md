@@ -173,9 +173,13 @@ Records include IDs, evidence, and an outcome:
 | `unknown` | Dispatch or verification could not establish the result. |
 | `partial` | A batch has different results among its actions. |
 
-If the URL dispatch helper cannot start, the operation fails with `not_dispatched`.
-Check whether the calling shell permits execution of `/usr/bin/osascript`.
-Errors after the helper starts can still leave an uncertain outcome.
+If the URL dispatch helper cannot start, no write was sent,
+and the operation fails with `not_dispatched` and exit code 6.
+Check whether the calling shell permits execution of `/usr/bin/osascript`;
+a sandbox that denies it causes this failure.
+After the helper starts, an error does not prove that the write was not sent,
+so the operation records `dispatch_uncertain` and still verifies the result.
+Both errors keep the underlying process error in `detail`.
 
 Verification defaults to 10 seconds per action;
 `--verify-timeout` allows up to 5 minutes.
@@ -219,6 +223,8 @@ Batches can partially complete and do not roll back.
 JSON preserves imported text; human output removes terminal control sequences.
 Diagnostics go to stderr.
 Errors have stable `code` values.
+Some errors also have a `detail` with the underlying system error;
+its text can change between versions and platforms.
 
 | Exit | Meaning |
 | --- | --- |
