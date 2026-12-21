@@ -839,11 +839,11 @@ func TestDispatchNotStartedIsDurableFailure(t *testing.T) {
 	calls := 0
 	s.Dispatcher = dispatchFunc(func(context.Context, string) error {
 		calls++
-		return domain.E("not_dispatched", "Helper did not start.", 6)
+		return domain.E("not_dispatched", "Helper did not start.", 6).WithDetail("fork/exec /usr/bin/osascript: operation not permitted")
 	})
 	request := domain.Request{Action: "update", ID: "task", Patch: domain.Patch{Title: str("After")}, OperationKey: "start-failure"}
 	o, err := s.Mutate(context.Background(), request)
-	if err != nil || o.Outcome != "failed" || domain.AsError(o.ResultError()).Code != "not_dispatched" {
+	if e := domain.AsError(o.ResultError()); err != nil || o.Outcome != "failed" || e.Code != "not_dispatched" || e.Detail != "fork/exec /usr/bin/osascript: operation not permitted" {
 		t.Fatal(o, err)
 	}
 	reads := m.reads
@@ -853,6 +853,29 @@ func TestDispatchNotStartedIsDurableFailure(t *testing.T) {
 	}
 	replay, err := s.Mutate(context.Background(), request)
 	if err != nil || replay.ID != o.ID || calls != 1 {
+		t.Fatal(replay, err, calls)
+	}
+}
+
+func TestDispatchFailureAfterStartIsUncertain(t *testing.T) {
+	s, _ := testService(t, todo("task", "Before"))
+	calls := 0
+	s.Dispatcher = dispatchFunc(func(context.Context, string) error {
+		calls++
+		return domain.E("dispatch_failed", "Helper failed.", 7).WithDetail("exit status 1: URL dispatch failed")
+	})
+	request := domain.Request{Action: "update", ID: "task", Patch: domain.Patch{Title: str("After")}, OperationKey: "post-start-failure"}
+	o, err := s.Mutate(context.Background(), request)
+	if err != nil || o.Outcome != "unknown" || len(o.Errors) == 0 {
+		t.Fatal(o, err)
+	}
+	e := o.Errors[0]
+	if e.Code != "dispatch_uncertain" || e.Exit != 7 || e.Detail != "dispatch_failed: exit status 1: URL dispatch failed" {
+		t.Fatal(e)
+	}
+	// Replay reconciles by reading state and never sends the write again.
+	replay, err := s.Mutate(context.Background(), request)
+	if err != nil || replay.ID != o.ID || replay.Outcome != "unknown" || calls != 1 {
 		t.Fatal(replay, err, calls)
 	}
 }

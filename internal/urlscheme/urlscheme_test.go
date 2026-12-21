@@ -199,13 +199,21 @@ func TestNativeDispatchBridgeReadsStandardInput(t *testing.T) {
 func TestDispatchProcessFailures(t *testing.T) {
 	// Failure to start proves that the helper could not send a URL.
 	command := exec.Command("/things-cli-nonexistent/osascript")
-	if e := domain.AsError(runDispatch(command)); e.Code != "not_dispatched" || e.Exit != 6 {
+	e := domain.AsError(runDispatch(command))
+	if e.Code != "not_dispatched" || e.Exit != 6 || !strings.Contains(e.Detail, "/things-cli-nonexistent/osascript") {
 		t.Fatal(e)
 	}
 	// An unsuccessful exit after start cannot prove that no URL was sent.
-	command = exec.Command("/bin/sh", "-c", "exit 1")
-	if e := domain.AsError(runDispatch(command)); e.Code != "dispatch_failed" || e.Exit != 7 {
+	command = exec.Command("/bin/sh", "-c", "echo helper diagnostic >&2; exit 3")
+	e = domain.AsError(runDispatch(command))
+	if e.Code != "dispatch_failed" || e.Exit != 7 || e.Detail != "exit status 3: helper diagnostic" {
 		t.Fatal(e)
+	}
+	// Helper diagnostics are bounded.
+	command = exec.Command("/bin/sh", "-c", "head -c 4096 /dev/zero | tr '\\0' x >&2; exit 1")
+	e = domain.AsError(runDispatch(command))
+	if e.Code != "dispatch_failed" || len(e.Detail) > 1100 {
+		t.Fatal(len(e.Detail))
 	}
 }
 
@@ -231,7 +239,7 @@ func TestSandboxDispatchHelper(t *testing.T) {
 		t.Skip("subprocess helper")
 	}
 	err := runDispatch(exec.Command("/usr/bin/osascript", "-e", "return 1"))
-	if e := domain.AsError(err); e.Code != "not_dispatched" || e.Exit != 6 {
+	if e := domain.AsError(err); e.Code != "not_dispatched" || e.Exit != 6 || !strings.Contains(e.Detail, "operation not permitted") {
 		t.Fatal(e)
 	}
 }

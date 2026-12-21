@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/mattt/things-cli/internal/callback"
@@ -189,10 +190,13 @@ func (s *Service) mutateLocked(ctx context.Context, input domain.Request, hash s
 	}
 	dispatchErr := s.Dispatcher.Dispatch(ctx, value)
 	if dispatchErr != nil {
-		if e := domain.AsError(dispatchErr); e.Code == "not_dispatched" {
+		// Only a dispatcher that proves no URL left the process fails the
+		// operation. Any other error may follow delivery, so verification runs.
+		e := domain.AsError(dispatchErr)
+		if e.Code == "not_dispatched" {
 			return s.failPrepared(ctx, o, e)
 		}
-		o.Errors = append(o.Errors, domain.E("dispatch_uncertain", "URL dispatch did not return a reliable acknowledgment.", 7))
+		o.Errors = append(o.Errors, domain.E("dispatch_uncertain", "URL dispatch did not return a reliable acknowledgment.", 7).WithDetail(dispatchDetail(dispatchErr)))
 	}
 
 	timeout := s.VerifyTimeout
@@ -248,6 +252,18 @@ func (s *Service) mutateLocked(ctx context.Context, input domain.Request, hash s
 		case <-time.After(interval):
 		}
 	}
+}
+
+// dispatchDetail describes the dispatcher error that made an outcome uncertain.
+func dispatchDetail(err error) string {
+	var e *domain.Error
+	if !errors.As(err, &e) {
+		return err.Error()
+	}
+	if e.Detail == "" {
+		return e.Code + ": " + e.Message
+	}
+	return e.Code + ": " + e.Detail
 }
 
 func (s *Service) failPrepared(ctx context.Context, o domain.Operation, e *domain.Error) (domain.Operation, error) {

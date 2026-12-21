@@ -2,6 +2,7 @@
 package urlscheme
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/url"
@@ -25,15 +26,44 @@ func (System) Dispatch(ctx context.Context, value string) error {
 	return runDispatch(dispatchCommand(ctx, value))
 }
 
+// runDispatch separates two kinds of failure. If the helper cannot start, it
+// cannot have sent the URL, so the failure is definite. After the helper starts,
+// Launch Services can deliver the URL even when the helper reports an error, so
+// every later failure is uncertain. Both keep the process error as detail.
 func runDispatch(command *exec.Cmd) error {
+	stderr := &limitedBuffer{limit: 1024}
+	if command.Stderr == nil {
+		command.Stderr = stderr
+	}
 	if err := command.Start(); err != nil {
-		return domain.E("not_dispatched", "The URL dispatch helper could not start. No write was sent. Check sandbox permissions for /usr/bin/osascript.", 6)
+		return domain.E("not_dispatched", "The URL dispatch helper could not start. No write was sent. Check sandbox permissions for /usr/bin/osascript.", 6).WithDetail(err.Error())
 	}
 	if err := command.Wait(); err != nil {
-		return domain.E("dispatch_failed", "The Things URL could not be dispatched. The result is uncertain; inspect the operation.", 7)
+		detail := err.Error()
+		if output := strings.TrimSpace(stderr.String()); output != "" {
+			detail += ": " + output
+		}
+		return domain.E("dispatch_failed", "The Things URL could not be dispatched. The result is uncertain; inspect the operation.", 7).WithDetail(detail)
 	}
 	return nil
 }
+
+// limitedBuffer keeps the first bytes of helper diagnostics and discards the
+// rest, so a noisy helper cannot grow an operation record without bound. It
+// does not embed bytes.Buffer, whose ReadFrom would bypass the limit.
+type limitedBuffer struct {
+	buffer bytes.Buffer
+	limit  int
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if room := b.limit - b.buffer.Len(); room > 0 {
+		b.buffer.Write(p[:min(len(p), room)])
+	}
+	return len(p), nil
+}
+
+func (b *limitedBuffer) String() string { return b.buffer.String() }
 
 // The fixed script calls Launch Services through AppKit. The URL travels only
 // through a pipe, never through process arguments or a temporary file. The only
